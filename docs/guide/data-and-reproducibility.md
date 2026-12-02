@@ -67,3 +67,37 @@ rd = np.fromfile(frame / spec['file'], dtype=spec['dtype']).reshape(spec['shape'
 归档每条结论引用的观测来源、实际执行的程序版本、评价方案和原始评分文件。对公共会话运行，可引用 `run.json` 和 `source.zip`。对独立脚本或外部研究，按实际生成结果的程序、版本和产物记录来源。仅作参照的实测或几何基线应保留其比较角色。
 
 对校准后评价，同时保留校准数据的标识、冻结配置、留出样本和基线。汇总误差时记录指标、单位及聚合方式。保留缺测、失败和适用边界，使报告中的每个数值都能定位到原始结果。 [证据归属与评价口径](features-and-validation.md#证据归属与评价口径)
+
+### 核验本地证据索引
+
+将证据索引保存在结果归档中，再从仓库根目录运行以下命令。`--root` 应指向归档目录，索引里的 `path` 均相对该目录，使用 `/` 分隔。用 `shasum -a 256` 或 `sha256sum` 获取现有文件的摘要。
+
+```bash
+python scripts/audit_evidence_index.py /path/to/evidence-index.json --root /path/to/archive
+```
+
+索引格式如下。将示例内容替换为实际生成程序、产物路径、摘要、结论和条件。
+
+```json
+{
+  "version": 1,
+  "artifacts": {
+    "score": {
+      "path": "evaluation/results.json",
+      "sha256": "<文件的 64 位小写十六进制 SHA-256>"
+    }
+  },
+  "claims": [
+    {
+      "id": "held-out-score",
+      "kind": "external_measurement",
+      "producer": "外部实验脚本及版本标识",
+      "statement": "适用范围内的留出结果",
+      "limitations": "频段、样本划分、校准条件和失效边界",
+      "artifact_ids": ["score"]
+    }
+  ]
+}
+```
+
+`kind` 可以是 `platform_measurement`（平台实测对照）、`external_measurement`（外部研究实测对照）、`numerical_check`（解析或数值检查）或 `observation_reference`（观测参照）。可在 `artifact_ids` 中同时引用用于复核的方案、版本及评分文件。命令以只读方式核验索引格式、文件引用和 SHA-256。错误时给出条目并以非零状态退出。证据类别、生成者和结论由归档者填写，应结合所引用的原始记录审阅。
