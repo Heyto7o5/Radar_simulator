@@ -168,7 +168,16 @@ def compile_scene(scene: Scene) -> CompiledScene:
                 positions = mesh.triangles.mean(axis=1)
                 area = mesh.areas_m2
                 normals = mesh.normals
-            amplitude = source.relative_reflectivity*(np.sqrt(area) if source.scattering == 'diffuse' else area)
+            ref_spacing = getattr(source, 'coherent_reference_spacing_m', None)
+            if source.scattering == 'diffuse':
+                amplitude = source.relative_reflectivity * np.sqrt(area)
+            elif ref_spacing is not None:
+                # Unified coherent surface density matching coherent_operator.py:
+                # weight = area / sqrt(ell^2 * sec(slope)) = w_xy * sqrt(sec(slope)) / ell
+                sec_slope = 1.0 / np.clip(-normals[:, 2], 1e-6, 1.0)
+                amplitude = source.relative_reflectivity * area / np.sqrt((ref_spacing ** 2) * sec_slope)
+            else:
+                amplitude = source.relative_reflectivity * area
             phase = stable_phases(scene.seed, source.id, len(area)) if source.scattering == 'diffuse' else np.zeros(len(area))
             if use_po:
                 phase += np.pi/2  # physical PO field prefactor; conjugated by FMCW dechirping.
@@ -188,6 +197,7 @@ def compile_scene(scene: Scene) -> CompiledScene:
                             'relative_reflectivity_multiplier':getattr(source,'relative_reflectivity',None),
                             'scattering': getattr(source, 'scattering', 'explicit_points'),
                             'scattering_model': ('tabulated_sigma0_diffuse' if land.tables else ('parametric_sigma0_diffuse' if land.parametric_laws else 'empirical_sigma0_diffuse')) if land is not None else getattr(source, 'scattering_model', 'centroid' if area is not None else 'explicit_points'),
+                            'coherent_reference_spacing_m': getattr(source, 'coherent_reference_spacing_m', None),
                             'quadrature_order': source.quadrature_order if use_po else None})
         pieces.append((positions, velocity, amplitude, phase, normals, sides, np.full(len(positions), index),np.full(len(positions),use_po,dtype=bool)))
         if sum(len(p[0]) for p in pieces) > scene.max_scatterers:

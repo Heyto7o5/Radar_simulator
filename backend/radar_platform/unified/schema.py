@@ -296,13 +296,16 @@ class Terrain(StrictModel):
     elevation_up_m: list[list[float]] | None = None
     relative_reflectivity: float = Field(.002, gt=0)
     scattering: Literal['diffuse', 'coherent'] = 'diffuse'
+    coherent_reference_spacing_m: float | None = Field(default=None, gt=0)
     land_scattering: LandScattering | None = None
     land_cover_map: list[list[str]] | None = None
 
     @model_validator(mode='after')
     def grid(self):
-        if self.land_scattering is not None and self.scattering!='diffuse':
-            raise ValueError('empirical terrain coefficients require diffuse area cells')
+        if self.coherent_reference_spacing_m is not None and self.scattering!='coherent':
+            raise ValueError('coherent_reference_spacing_m requires coherent terrain scattering')
+        if self.land_scattering is not None and self.scattering!='diffuse' and self.coherent_reference_spacing_m is None:
+            raise ValueError('empirical terrain coefficients require diffuse area cells or coherent_reference_spacing_m')
         if self.kind == 'dem':
             if any(v is None for v in [self.north_m, self.east_m, self.elevation_up_m]):
                 raise ValueError('DEM requires both axes and elevation array')
