@@ -288,8 +288,10 @@ def simulate_frame(request: Simulation, frame_index=0, *, compiled=None, cancell
         warnings.append('Opaque triangle occlusion evaluated on Tx and Rx paths at each Tx slot; no transmission, diffraction or multipath; within-slot shadow changes are not resolved.')
     if request.receiver_noise is not None and request.receiver_noise.fast_time_spectral_power is not None:
         warnings.append('Fast-time colored Gaussian ADC background is an empirical PSD surrogate; slow-time/channels are independent. It is not calibrated thermal noise or a geometry-driven scattering model.')
-    if request.platform.beam_model!='hard_cone':
+    if request.platform.beam_model=='cosine_edge':
         warnings.append('Cosine beam-edge taper is an uncalibrated common-phase-center Tx/Rx approximation, not a measured antenna pattern; no sidelobes are modeled.')
+    elif request.platform.beam_model=='gaussian':
+        warnings.append('Gaussian beam pattern is an analytic common-phase-center Tx/Rx approximation (matched to legacy echo.py), not a measured antenna pattern; no sidelobes are modeled.')
     if request.platform.trajectory is not None:
         warnings.append('Sampled platform trajectory uses Hermite translation and SLERP orientation at each Tx slot, including rotating-element velocity. RD retains motion; angle processing uses CPI-midpoint orientation and has no motion compensation.')
     if scene.ground_models:
@@ -297,6 +299,10 @@ def simulate_frame(request: Simulation, frame_index=0, *, compiled=None, cancell
             warnings.append('Ground NRCS tables are interpolated only inside declared frequency/incidence/class/polarization support; evidence labels are retained. Diffuse phases and absolute radar gain remain uncalibrated.')
             if any(t.evidence!='measured' for _,spec in scene.ground_models.values() for t in spec.tables):
                 warnings.append('Ground scattering includes assumed or analytic table entries, not measured scene material truth.')
+        elif any(spec.parametric_laws for _,spec in scene.ground_models.values()):
+            warnings.append('Bounded parametric ground laws are evaluated only inside declared frequency/incidence/class/polarization support; diffuse phases and absolute radar gain remain uncalibrated.')
+            if any(law.evidence!='measured' for _,spec in scene.ground_models.values() for law in spec.parametric_laws):
+                warnings.append('Parametric ground scattering includes calibrated empirical, analytic, or assumed law entries, not uncalibrated scene material truth.')
         else:
             warnings.append('Empirical ground coefficients are footprint averages applied to local cells; phases are synthetic and absolute receiver gain/material texture remain unvalidated.')
     if request.range_background is not None:
@@ -347,8 +353,8 @@ def simulate_frame(request: Simulation, frame_index=0, *, compiled=None, cancell
         'platform_motion': 'constant_velocity_fixed_attitude' if request.platform.trajectory is None else 'sampled_Hermite_translation_SLERP_attitude',
         'beam_response': {'model':('radiation_pattern' if request.radiation is not None and request.radiation.replace_legacy_cone else request.platform.beam_model),'half_angle_deg':request.platform.beam_half_angle_deg,
                           'legacy_cone_applies':not (request.radiation is not None and request.radiation.replace_legacy_cone),
-                          'taper_deg':request.platform.beam_taper_deg if request.platform.beam_model!='hard_cone' else None,
-                          'measured_pattern':False,'cosine_edge_convention':'one-way power P; two-way voltage factor P; two-way power factor P squared'},
+                          'taper_deg':request.platform.beam_taper_deg if request.platform.beam_model=='cosine_edge' else None,
+                          'measured_pattern':False,'cosine_edge_convention':'one-way power P; two-way voltage factor P; two-way power factor P squared','gaussian_convention':'two-way power exp(-theta^2/(half_angle/2)^2) inside cone; two-way voltage sqrt(power)'},
         'waveform': request.waveform.model_dump(), 'scene': {**scene.metadata(),'environment_occlusion':request.visibility.occlusion_enabled}, 'array': layout_meta,
         'visibility_model':request.visibility.model_dump(),
         'radiation_model':None if request.radiation is None else request.radiation.model_dump(mode='json'),

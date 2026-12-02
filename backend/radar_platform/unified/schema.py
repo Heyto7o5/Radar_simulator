@@ -11,6 +11,7 @@ from ..statistical_background import BackgroundRecipe
 from ..ground_scattering import Sigma0Observation, EmpiricalBackscatterCurve
 from .trajectory import RigidTrajectory
 from ..land_tables import BackscatterTable,compile_land_model
+from ..parametric_scattering import ParametricLandLaw
 from .radiation import Radiation
 
 Vec3 = tuple[float, float, float]
@@ -33,7 +34,7 @@ class Platform(Motion):
     boresight_ned: Vec3 = (0., 0., 1.)
     right_hint_ned: Vec3 = (0., 1., 0.)
     beam_half_angle_deg: float = Field(15., gt=0, le=180.)
-    beam_model: Literal['hard_cone','cosine_edge'] = 'hard_cone'
+    beam_model: Literal['hard_cone','cosine_edge','gaussian'] = 'hard_cone'
     beam_taper_deg: float = Field(5.,gt=0,le=89.)
 
     @model_validator(mode='after')
@@ -171,9 +172,10 @@ class Cloud(Motion):
 
 
 class LandScattering(StrictModel):
-    """Measured footprint coefficients used as an explicit local-patch approximation."""
+    """Measured footprint coefficients, NRCS tables, or bounded parametric laws."""
     observations: list[Sigma0Observation] = Field(default_factory=list,max_length=128)
     tables: list[BackscatterTable] = Field(default_factory=list,max_length=64)
+    parametric_laws: list[ParametricLandLaw] = Field(default_factory=list,max_length=64)
     mode: Literal['interpolate','cosine_power'] = 'interpolate'
     polarization: Literal['vv','hh','hv','vh']
     land_cover: str = 'alpine_meadow'
@@ -181,13 +183,19 @@ class LandScattering(StrictModel):
 
     @model_validator(mode='after')
     def coverage(self):
-        if bool(self.observations)==bool(self.tables):
-            raise ValueError('supply observations OR frequency/incidence tables, not both or neither')
+        provided=sum(bool(x) for x in (self.observations,self.tables,self.parametric_laws))
+        if provided!=1:
+            raise ValueError('supply exactly one of observations, tables, or parametric_laws')
         if self.tables:
             if self.mode!='interpolate':raise ValueError('table mode uses bounded interpolation, not a fitted cosine law')
             model=compile_land_model(self)
             if (self.land_cover,self.polarization) not in model.tables:
                 raise ValueError('default land-cover/polarization not present in tables')
+            return self
+        if self.parametric_laws:
+            model=compile_land_model(self)
+            if (self.land_cover,self.polarization) not in model.laws:
+                raise ValueError('default land-cover/polarization not present in parametric_laws')
             return self
         EmpiricalBackscatterCurve(tuple(self.observations),self.mode)
         for o in self.observations:
@@ -321,8 +329,13 @@ class Terrain(StrictModel):
                 math.ceil((self.north_bounds_m[1]-self.north_bounds_m[0])/self.spacing_m))
             labels=np.asarray(self.land_cover_map)
             if labels.shape!=(ne,nn):raise ValueError('land_cover_map must be [east_cell,north_cell], not grid nodes')
-            available={t.land_cover for t in self.land_scattering.tables if t.polarization==self.land_scattering.polarization} if self.land_scattering.tables else {self.land_scattering.land_cover}
-            if not set(labels.ravel()).issubset(available):raise ValueError('land-cover map contains a class without a matching polarization table')
+            if self.land_scattering.tables:
+                available={t.land_cover for t in self.land_scattering.tables if t.polarization==self.land_scattering.polarization}
+            elif self.land_scattering.parametric_laws:
+                available={law.land_cover for law in self.land_scattering.parametric_laws if law.polarization==self.land_scattering.polarization}
+            else:
+                available={self.land_scattering.land_cover}
+            if not set(labels.ravel()).issubset(available):raise ValueError('land-cover map contains a class without a matching polarization table or parametric law')
         return self
 
 
@@ -482,6 +495,11 @@ class Simulation(Acquisition):
                     sources=[t for t in land.tables if t.land_cover in classes and t.polarization==land.polarization]
                     if any(lo<t.frequencies_hz[0] or hi>t.frequencies_hz[-1] for t in sources):
                         raise ValueError('complete waveform RF sweep must fit every used land table; extrapolation forbidden')
+                elif land.parametric_laws:
+                    classes=set(np.asarray(obj.land_cover_map).ravel()) if getattr(obj,'land_cover_map',None) is not None else {land.land_cover}
+                    sources=[law for law in land.parametric_laws if law.land_cover in classes and law.polarization==land.polarization]
+                    if any(lo<law.frequency_min_hz or hi>law.frequency_max_hz for law in sources):
+                        raise ValueError('complete waveform RF sweep must fit every used parametric land law; extrapolation forbidden')
                 else:
                     source=land.observations[0]
                     if lo<source.frequency_min_hz or hi>source.frequency_max_hz:

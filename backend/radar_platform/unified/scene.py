@@ -187,7 +187,7 @@ def compile_scene(scene: Scene) -> CompiledScene:
                             'surface_area_m2': None if area is None else float(area.sum()),
                             'relative_reflectivity_multiplier':getattr(source,'relative_reflectivity',None),
                             'scattering': getattr(source, 'scattering', 'explicit_points'),
-                            'scattering_model': ('tabulated_sigma0_diffuse' if land.tables else 'empirical_sigma0_diffuse') if land is not None else getattr(source, 'scattering_model', 'centroid' if area is not None else 'explicit_points'),
+                            'scattering_model': ('tabulated_sigma0_diffuse' if land.tables else ('parametric_sigma0_diffuse' if land.parametric_laws else 'empirical_sigma0_diffuse')) if land is not None else getattr(source, 'scattering_model', 'centroid' if area is not None else 'explicit_points'),
                             'quadrature_order': source.quadrature_order if use_po else None})
         pieces.append((positions, velocity, amplitude, phase, normals, sides, np.full(len(positions), index),np.full(len(positions),use_po,dtype=bool)))
         if sum(len(p[0]) for p in pieces) > scene.max_scatterers:

@@ -58,5 +58,8 @@ class TabulatedBackscatterSet:
 
 def compile_land_model(spec):
     if spec.tables:return TabulatedBackscatterSet(spec.tables)
+    if getattr(spec,'parametric_laws',None):
+        from .parametric_scattering import ParametricBackscatterSet
+        return ParametricBackscatterSet(spec.parametric_laws)
     from .ground_scattering import EmpiricalBackscatterCurve
     return EmpiricalBackscatterCurve(tuple(spec.observations),spec.mode)
