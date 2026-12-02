@@ -144,6 +144,8 @@ python scripts/verify_configuration_matrix.py --output .runtime/configuration_ma
 
 验证分为三层：解析/程序测试、独立数值或几何对照、真实数据迁移比较。真实地形、测试通过或应用模型收敛，都不能单独证明高空厘米波回波整体保真。当前尚缺同场景实测、绝对功率标定、通用环境多径及完整接收机非理想。
 
+关于原版 `echo.py` 与本平台的三方统一性对齐（玛曲金属板、APR-3 山地航测）、虚假零多普勒峰回归、统一相干面密度及跨地形迁移评估入口，详见 [结题等效验证对照与使用边界指南](docs/guide/validation_closure_guide.md)。
+
 ## 工程结构
 
 ```text
